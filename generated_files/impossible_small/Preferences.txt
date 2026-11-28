@@ -1,0 +1,5 @@
+Teacher1 {"likes": [1, 5], "dislikes": [7, 8]}
+Teacher2 {"likes": [7, 8], "dislikes": [0, 3]}
+Teacher3 {"likes": [3, 8], "dislikes": [0, 1]}
+Teacher4 {"likes": [7, 8], "dislikes": [1, 4]}
+Teacher5 {"likes": [7, 8], "dislikes": [3, 5]}

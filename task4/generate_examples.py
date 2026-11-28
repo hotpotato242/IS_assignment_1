@@ -1,9 +1,11 @@
 # Generate input files for Tasks 1-4. Call generate_example() from a notebook.
 
+from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
 import random
+
 
 
 @dataclass

@@ -1,0 +1,15 @@
+Teacher1 {"likes": [5, 6], "dislikes": [11, 12]}
+Teacher2 {"likes": [4, 5], "dislikes": [8, 9]}
+Teacher3 {"likes": [3, 4], "dislikes": [10, 12]}
+Teacher4 {"likes": [1, 2], "dislikes": [10, 11]}
+Teacher5 {"likes": [11, 12], "dislikes": [3, 4]}
+Teacher6 {"likes": [9, 12], "dislikes": [4, 5]}
+Teacher7 {"likes": [6, 8], "dislikes": [2, 3]}
+Teacher8 {"likes": [4, 7], "dislikes": [9, 11]}
+Teacher9 {"likes": [9, 11], "dislikes": [4, 5]}
+Teacher10 {"likes": [8, 9], "dislikes": [9, 10]}
+Teacher11 {"likes": [4, 5], "dislikes": [10, 12]}
+Teacher12 {"likes": [3, 4], "dislikes": [8, 11]}
+Teacher13 {"likes": [10, 11], "dislikes": [0, 3]}
+Teacher14 {"likes": [9, 10], "dislikes": [4, 5]}
+Teacher15 {"likes": [10, 12], "dislikes": [0, 4]}
