@@ -84,8 +84,8 @@ def make_solution(problem):
             rnd_tch=rd.sample(eligible_teacher, min(5, len(eligible_teacher)))
             if not eligible_teacher:
                 rnd_tch=rd.sample(problem.teacher_names,min(5,len(problem.teacher_names)))
-            possible_hours=list(range(5,21))
-            rnd_hours=rd.sample(possible_hours,5)
+            possible_hours = list(problem.gene_space[1])
+            rnd_hours = rd.sample(possible_hours, min(5, len(possible_hours)))
             min_penalty=0#it can be a value from 0 to 1, we want as high as possible
             rnd_choice_room=rnd_rooms[0]
             rnd_choice_tch=rnd_tch[0]
@@ -171,7 +171,8 @@ def get_free_intervals_room(problem, room, dic):
 def get_free_intervals_teacher(problem, tch, dic):
     occupied=sorted(dic,key=lambda x: x[0])
     #neke smiselne zacetne vrednosti
-    free_intervals=[[5,21]]
+    hours = problem.gene_space[1]
+    free_intervals = [[min(hours), max(hours) + 1]]
     for occupied_start, occupied_end in occupied:
             new_free_intervals = []
     

@@ -19,11 +19,12 @@ generate_example("./generated_files/easy_small", easy_small)
 
 easy_large=replace(
     easy_small,
-    classes=20,
+    classes=15,
     lectures_per_class=3,
-    rooms=15,
-    teachers=15,
-    day_length=12
+    rooms=12,
+    teachers=12,
+    day_length=12,
+    seed=10
 )
 
 generate_example("./generated_files/easy_large", easy_large)
