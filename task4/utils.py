@@ -137,7 +137,3 @@ def on_generation(ga):
     state["last"] = time.perf_counter()
 
 
-#helper for the report
-def test(name, length, difficulty):
-    results={}
-    reset_metrics()
