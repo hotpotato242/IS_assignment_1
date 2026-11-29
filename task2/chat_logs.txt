@@ -312,6 +312,8 @@ Uradna dokumentacija, ki ti bo pri implementaciji koristila:
 
 Še posebej bi poudaril: ne primerjaj samo tega, kateri algoritem doseže višji fitness, ampak tudi, koliko časa potrebuje, da doseže določeno kakovost urnika. To je zelo dobra metrika za dokazovanje dejanske učinkovitosti greedy inicializacije.
 
+
+-------------------------------
 ValueError                                Traceback (most recent call last) Cell In[16], line 26 **     23** x = np.arange(len(operations)) **     24** width = 0.35 ---> 26 plt.bar(x - width/2, random_times, width, label="Random") **     27** plt.bar(x + width/2, greedy_times, width, label="Greedy") **     29** plt.xticks(x, operations)  File \~/miniconda3/envs/intelsys/lib/python3.9/site-packages/matplotlib/pyplot.py:2956, in bar(x, height, width, bottom, align, data, \*\*kwargs) **   2945** @\_copy_docstring_and_deprecators(Axes.bar) **   2946** def bar( **   2947**     x: float | ArrayLike,    (...) **   2954**     \*\*kwargs, **   2955** ) -> BarContainer: -> [2956](https://file+.vscode-resource.vscode-cdn.net/home/lovrop/Documents/Faks/3.letnik/IS/IS-course-labs-2026-main/assignment_1/task2/~/miniconda3/envs/intelsys/lib/python3.9/site-packages/matplotlib/pyplot.py:2956)     return gca().bar( **   2957**         x, **   2958**         height, **   2959**         width=width, **   2960**         bottom=bottom, **   2961**         align=align, **   2962**         \*\*({"data": data} if data is not None else {}), **   2963**         \*\*kwargs, **   2964**     )
 ...
     425     # ironically, np.broadcast does not properly handle np.broadcast     426     # objects (it treats them as scalars)     427     # use broadcasting to avoid allocating the full array  ValueError: shape mismatch: objects cannot be broadcast to a single shape.  Mismatch is between arg 0 with shape (5,) and arg 1 with shape (4,) kaj storiti
@@ -360,3 +362,1055 @@ bo np.mean() vrnil NaN in opozorilo. To se lahko zgodi, če callbacki niso pravi
 Preveri tudi:
 print(len(random_metrics.crossover_times))print(len(greedy_metrics.crossover_times))
 
+----------------
+
+During this task, you will improve the genetic algorithm so that it produces
+better solutions. Possible ways to do this include:
+• Generating your own initial population. By default, PyGAD gen-
+erates the starting population completely randomly, leading to solutions
+that break many of the schedule constraints. You can create a better
+initial population (for example, using a greedy approach) and pass it to
+pygad using the initial population parameter.
+• Using custom crossover and mutation operations. Similarly, de-
+fault PyGAD mutation and crossover operations are not aware of the
+schedule constraints. Create your own crossover and mutation functions
+that take the constraints into account. Instructions for user-defined crossover
+and mutation functions are available here:
+https://pygad.readthedocs.io/en/latest/user_defined_operators.
+html#user-defined-crossover-mutation-and-parent-selection-operators.
+Implement the improvements and run a test to determine whether they improve
+the performance. Use PyGAD lifecycle callbacks (on mutation, on crossover,
+etc.) to compare how quickly each step of the algorithm executes compared
+to the one in Task 1 and how quickly the fitness function increases. You will
+present the results of this comparison in Task 4.   explain the part with callbacks
+
+PyGAD runs a loop each generation, and a lifecycle callback is a function PyGAD calls at a specific point in that loop. You use them as hooks to measure how long each step takes and to record the fitness as it improves.
+
+The order in which PyGAD calls them
+
+Each generation runs roughly like this:
+
+fitness evaluation of the population (on_fitness)
+parent selection (on_parents)
+crossover (on_crossover)
+mutation (on_mutation)
+end of generation (on_generation)
+
+Plus on_start once before the first generation and on_stop once after the last.
+
+Because each callback fires right after its step finishes, the time between two consecutive callbacks is the time that step took. That is the whole trick.
+
+What each callback receives
+on_start(ga_instance)
+on_fitness(ga_instance, population_fitness)
+on_parents(ga_instance, selected_parents)
+on_crossover(ga_instance, offspring_crossover)
+on_mutation(ga_instance, offspring_mutation)
+on_generation(ga_instance)
+on_stop(ga_instance, last_population_fitness)
+The timing idea
+
+Keep a variable last holding the timestamp of the previous callback. In each callback:
+
+python
+now = time.perf_counter()
+times["crossover"] += now - last   # time since the previous callback
+last = now
+
+So in on_crossover, the elapsed time since on_parents is the crossover time. In on_mutation, the elapsed time since on_crossover is the mutation time, and so on.
+
+Example
+python
+import time
+
+times = {"fitness": 0, "parents": 0, "crossover": 0, "mutation": 0}
+best_fitness = []      # best fitness per generation
+gen_time = []          # wall-clock time at the end of each generation
+state = {"last": 0, "start": 0}
+
+def tick(name):
+    now = time.perf_counter()
+    times[name] += now - state["last"]
+    state["last"] = now
+
+def on_start(ga):
+    state["start"] = state["last"] = time.perf_counter()
+
+def on_fitness(ga, fit):
+    tick("fitness")
+
+def on_parents(ga, parents):
+    tick("parents")
+
+def on_crossover(ga, offspring):
+    tick("crossover")
+
+def on_mutation(ga, offspring):
+    tick("mutation")
+
+def on_generation(ga):
+    best_fitness.append(ga.best_solution()[1])
+    gen_time.append(time.perf_counter() - state["start"])
+    state["last"] = time.perf_counter()   # reset so the next step is not inflated
+
+ga = pygad.GA(
+    ...,
+    on_start=on_start,
+    on_fitness=on_fitness,
+    on_parents=on_parents,
+    on_crossover=on_crossover,
+    on_mutation=on_mutation,
+    on_generation=on_generation,
+)
+
+
+Things to watch out for
+Reset last in on_generation. Otherwise the first step of the next generation (fitness) also absorbs the time spent in on_generation itself.
+Reset the counters between runs. If you run the GA 10 times, clear times, best_fitness and gen_time before each run, and store each run's results.
+The first on_fitness is special. It runs once on the initial population before the loop, so its timing includes that extra call. Either ignore it or subtract it.
+Check the callback order in your PyGAD version. The exact order and signatures can differ slightly between versions, so verify with a few print statements on a short run before trusting the numbers.
+Use time.perf_counter(), not time.time(), for better resolution.
+What you get from it
+times gives total (or per-generation average) time for fitness, selection, crossover and mutation. Do this for both the baseline and the improved GA, then compare the two in a table or bar chart.
+best_fitness against generation number gives the fitness curve, and best_fitness against gen_time shows fitness over real time. This shows how quickly each version improves.
+
+Run both versions with identical settings and callbacks, average over several seeds, and you have the comparison data for Task 4.
+
+
+----------------
+
+what are some basic functionalities of markdown
+
+Markdown is a lightweight markup language used to format text. It is commonly used in README files, documentation, reports, and GitHub projects.
+**Bold text**
+*Italic text*
+***Bold and italic text***
+~~Strikethrough text~~
+
+3. Lists
+Unordered lists:
+- Item 1
+- Item 2
+  - Sub-item 2.1
+- Item 3
+
+Ordered lists:
+1. First item
+2. Second item
+3. Third item
+
+4. Links
+[Google](https://www.google.com)
+
+Result: Google
+5. Images
+![Image description](image.png)
+
+This displays an image with the specified description as alternative text.
+6. Code
+Inline code:
+Use `print("Hello World")` to print text.
+
+Code blocks:
+
+Use three backticks to create a code block:
+```python
+def hello():
+    print("Hello World")
+```
+
+7. Blockquotes
+Use > to highlight quotations or important information.
+> This is a blockquote.
+> It can contain multiple lines.
+
+8. Tables
+Markdown allows you to create simple tables.
+| Name  | Age | Subject      |
+|-------|-----|--------------|
+| Miha  | 22  | Mathematics  |
+| Ana   | 21  | Programming  |
+| Mark  | 23  | Physics      |
+
+9. Horizontal Lines
+Use three or more hyphens, asterisks, or underscores.
+---
+
+10. Task Lists
+Useful for tracking completed and incomplete tasks.
+- [x] Prepare input data
+- [x] Implement fitness function
+- [ ] Implement genetic algorithm
+- [ ] Test the algorithm
+- [ ] Write the report
+
+Recommended Markdown features for your seminar assignment
+For your Genetic Algorithm University Scheduling project, I recommend using:
+Feature	Purpose
+Headings	Organize report sections
+Bold and italic	Highlight important information
+Lists	Describe requirements and functionalities
+Code blocks	Display Python code
+Tables	Present experimental results
+Images	Include schedule visualizations
+Links	Reference external resources
+Task lists	Track project progress
+
+
+Tip: If you're writing your project documentation in a README.md file, these features are more than enough to create clean, professional-looking documentation
+-------------------------------
+
+During the first task, you will use a genetic algorithm to create an optimal
+schedule based on the three input files:
+• Classes, which contains all the classes that need to be present in the
+schedule. Each line of the file contains the name of the class, followed
+by a list describing the duration of each of its lectures. For example, the
+line Programming [2, 3, 2] means that the class named Programming
+has three lectures: the first takes 2 hours, the second takes 3 hours, and
+the third takes 2 hours. The order of the lectures is not important for
+scheduling.
+• Classrooms, which contains the available classrooms and the hours dur-
+ing which the classroom is available. Each line contains the name of the
+classroom and the available times in the form of [start time, end time]. For
+example, the line PR1 [8, 16] means that the classroom PR1 is available
+from 8:00 to 16:00. The schedule covers a single day of lectures.
+• Teachers, which contains the teachers available to teach each class. Each
+line contains the teacher’s name and the classes they can teach. For ex-
+ample, the line Miha [programming, math] means that Miha can teach
+programming and math
+
+For a schedule to be valid, it needs to satisfy the following conditions:
+• Every lecture in the classes file must be present in the schedule.
+• Every lecture needs to be assigned to a classroom at a time when that
+classroom is available. Lectures cannot overlap in the same classroom: a
+single classroom can hold only a single lecture in a given hour.
+• Every lecture needs to be assigned a teacher. Teachers cannot teach more
+than one lecture at the same time
+data is represented inside an array firts datum is the room the second is the starting hour and the last is the teacher.
+give me an idea how to construct a greedy algorithm for the initial population, here is how the problem looks
+class Problem:
+    #describes the problem, should be read-only
+    def __init__(self, classes, rooms, teachers):
+        #returned from the parses
+        self.classes = classes      
+        self.rooms = rooms
+        self.teachers = teachers
+
+        self.lectures = [(c, d) for c, durs in classes.items() for d in durs]
+        # list of lectures [("programming", 2), ...] (programming is 2 hours long)
+        self.room_names = [k for k, _ in rooms.items()]
+        self.teacher_names = [k for k, _ in teachers.items()]
+        #get the room/teacher names respectivly
+
+        self.gene_space = self.make_gene_space()
+
+    def make_gene_space(self):
+        space = []
+        min_open = min(o for o, _ in self.rooms.values())
+        max_close = max(c for _, c in self.rooms.values())
+        for i in range(len(self.lectures)):
+            space.append(list(range(len(self.room_names))))
+            space.append(list(range(min_open, max_close)))           
+            space.append(list(range(len(self.teacher_names))))
+
+        return space
+
+
+For your assignment, I recommend creating a 
+import random                    )                    if room_free and teacher_free:                        placements.append({                            "class": class_name,                            "lecture": lecture["lecture"],                            "duration": duration,                            "teacher": teacher,                            "classroom": room,                            "start": start,                            "end": end                        })        return placements    schedule = []    occupied_rooms = set()    occupied_teachers = set()    # Schedule difficult lectures first.    # Longer lectures are generally more difficult to place.    lectures.sort(        key=lambda lecture: (            -lecture["duration"],            len(get_teachers(lecture["class"]))        )    )    for lecture in lectures:        placements = get_valid_placements(            lecture,            occupied_rooms,            occupied_teachers        )        if not placements:            print(                f"Could not schedule: {lecture['class']} "                f"lecture {lecture['lecture']}"            )            continue        # Randomly select one valid placement.        placement = random.choice(placements)        schedule.append(placement)        # Mark the occupied hours.        for hour in range(            placement["start"],            placement["end"]        ):            occupied_rooms.add(                (placement["classroom"], hour)            )            occupied_teachers.add(                (placement["teacher"], hour)            )    return schedule
+
+
+Why use random.choice() instead of always selecting the first placement?
+This is important!
+
+If you always choose the first available classroom, teacher and time, every execution of your greedy algorithm will probably produce a very similar schedule.
+
+Instead, randomly selecting among valid placements gives you different schedules.
+
+You can therefore generate 50 or 100 different greedy schedules and use them as your initial GA population.
+
+This combines two useful approaches:
+- Greedy algorithm: produces relatively good initial solutions.
+- Genetic algorithm: explores different combinations and improves the solutions.
+5. Generate the initial population
+You can now generate multiple schedules:
+def generate_initial_population(    classes,    classrooms,    teachers,    population_size):    population = []    for _ in range(population_size):        schedule = greedy_schedule(            classes,            classrooms,            teachers        )        population.append(schedule)    return population
+
+
+For example:
+initial_population = generate_initial_population(    classes,    classrooms,    teachers,    population_size=50)
+
+
+Important: There is one thing you need to consider before passing this to PyGAD.
+
+PyGAD expects chromosomes to have the same structure and length, and its genes must use a representation compatible with your fitness function.
+
+If your Task 1 implementation uses numerical chromosomes, you should convert each generated schedule into exactly the same numerical representation.
+
+For example, one possible representation is:
+chromosome = [    placement_index_1,    placement_index_2,    placement_index_3,    ...]
+
+
+Each gene represents one lecture's selected placement from a predefined list of possible placements.
+
+You would then decode the chromosome when calculating fitness.
+
+For example:
+ga_instance = pygad.GA(    num_generations=200,    num_parents_mating=10,    fitness_func=fitness_function,    initial_population=initial_population,    # Other parameters...)
+
+
+The initial_population must contain numerical chromosomes if that is what your existing fitness function expects. You cannot directly pass the list of dictionaries from the greedy scheduler unless you have implemented custom chromosome handling.
+6. How to make the greedy algorithm even better
+There are a few improvements you could experiment with.
+Strategy	Description	Benefit
+Longest lecture first	Schedule lectures with the longest duration first.	Reduces the chance of running out of long time slots.
+Least available teachers first	Prioritize classes that only a few teachers can teach.	Prevents teacher availability problems.
+Least available placements first	Schedule lectures with the fewest possible combinations first.	Often produces better schedules.
+Random selection	Randomly select among valid placements.	Creates population diversity.
+Multiple attempts	Generate many greedy schedules and keep the best ones.	Improves initial population quality.
+
+
+My recommendation: Combine the longest-lecture-first strategy with the least-available-teachers strategy. Eventually, you could implement the more advanced Minimum Remaining Values (MRV) heuristic, which prioritizes the lecture with the fewest currently valid placements.
+7. How to test whether your improvement works (Task 4)
+Your assignment specifically asks you to compare the original GA against your improved GA.
+
+I would run two experiments:
+
+Experiment A – Original GA
+- Random initial population.
+- Default crossover.
+- Default mutation.
+Experiment B – Improved GA
+- Greedy initial population.
+- Constraint-aware crossover.
+- Constraint-aware mutation.
+Keep the following parameters identical:
+- Population size.
+- Number of generations.
+- Fitness function.
+- Selection method.
+- Other GA parameters where possible.
+Measure:
+Metric	Original GA	Improved GA
+Initial best fitness	?	?
+Final best fitness	?	?
+Generations until valid schedule	?	?
+Average fitness	?	?
+Time per generation	?	?
+Total execution time	?	?
+
+
+Use PyGAD lifecycle callbacks such as:
+- on_crossover: Measure crossover execution time.
+- on_mutation: Measure mutation execution time.
+- on_generation: Record best and average fitness after each generation.
+You can then plot fitness against the number of generations for both algorithms.
+
+One important detail: A higher fitness does not automatically mean a valid schedule. Track the number of constraint violations separately, too.
+8. What I would personally implement for this assignment
+I would approach the improvements in three stages:
+1. Greedy initial population: Generate 50 different valid or nearly valid schedules.
+2. Custom mutation: When changing a lecture, choose a new classroom, teacher and time that do not conflict with the other lectures.
+3. Custom crossover: Combine two parent schedules while checking that the resulting child does not introduce classroom or teacher conflicts.
+This is a good approach because each improvement addresses a different weakness of the original GA.
+One final recommendation
+Before implementing everything, check how you represented chromosomes in Task 1.
+
+The most important thing is that your greedy algorithm generates chromosomes in exactly the same format as your existing GA.
+
+If you share your Task 1 Python code (especially your fitness function, chromosome representation and PyGAD initialization), I can help you implement a greedy initial population that works directly with your existing project, without having to rewrite the entire genetic algorithm.
+
+-------------------------
+
+def fitness_func(solution: list[int], problem: Problem):
+    penalty = 0
+
+    sol_rooms = [solution[3*i] for i in range(len(solution)//3)]
+    sol_start = [solution[3*i +1] for i in range(len(solution)//3)]
+    sol_teachers = [solution[3*i +2] for i in range(len(solution)//3)]
+
+    room_groups = defaultdict(list)     #default dict so it doesnt raise KeyError on first entry
+    teacher_groups = defaultdict(list)
+    for i in range(len(sol_rooms)):
+        room_groups[sol_rooms[i]].append((i, sol_start[i])) 
+        #grouped by rooms for overlapping classes
+        teacher_groups[sol_teachers[i]].append((i, sol_start[i]))
+        #grouped by teachers for teacher overbook
+
+    def helper_overlap_pens(group):     #same overlap algo used for rooms overlapping and teachers classes overlapping
+        pen = 0
+        for _, starts_list in group.items():
+            intervals = []
+            for (i, start) in starts_list:
+                duration = problem.lectures[i][1]
+                intervals.append([start, start+duration])
+
+            intervals.sort(key= lambda l: (l[0], l[1])) #sort by start first, then end times
+            max_end = intervals[0][1]
+            for s, e in intervals[1:]: #start, end
+                if s < max_end:
+                    pen += min(e, max_end) - s   # overlapping hours with the running block
+                max_end = max(max_end, e)
+
+        return pen
+
+    penalty += helper_overlap_pens(room_groups) #ovelap in room
+    penalty += helper_overlap_pens(teacher_groups) #overlap in teachers scheduele
+
+    #class out of correct time
+    for room, lecture_per_group in room_groups.items():
+        for (i, start) in lecture_per_group:
+            duration = problem.lectures[i][1]
+            to_soon = start-problem.rooms[problem.room_names[room]][0]
+            to_late = (start+duration) - problem.rooms[problem.room_names[room]][1]
+            penalty += max(-to_soon, 0) + max(to_late, 0)
+
+    for i in range(len(sol_teachers)):
+        cls = problem.lectures[i][0]
+        if cls not in problem.teachers[problem.teacher_names[sol_teachers[i]]]:
+            penalty += 5#larger than just 1 for hour since its a bigger mistake
+
+    return 1 / (1+penalty)
+
+
+    Great! Now that I can see your fitness function, I can suggest a greedy algorithm that fits your existing implementation 
+return 1 / (1 + penalty)
+
+
+This means:
+- Fitness = 1: Perfect schedule, no penalties.
+- Fitness close to 1: Very good schedule.
+- Fitness close to 0: Many constraint violations.
+Your original GA probably starts with random chromosomes, meaning many lectures might:
+- Be assigned to unavailable classrooms.
+- Have overlapping classroom schedules.
+- Have overlapping teacher schedules.
+- Be assigned to teachers who cannot teach them.
+The greedy algorithm avoids these problems when possible.
+
+Consequently, your initial population should have significantly better fitness.
+
+One limitation: Your fitness function does not penalize missing lectures because every chromosome is assumed to contain all lectures. That is fine for your current representation.
+5. An additional improvement I strongly recommend
+Currently, your greedy algorithm prioritizes longer lectures:
+lecture_order.sort(    key=lambda i: problem.lectures[i][1],    reverse=True)
+
+
+However, a better strategy would be to prioritize lectures with the fewest possible valid placements.
+
+For example:
+- Programming can be taught by 4 teachers and has 20 possible placements.
+- Mathematics can be taught by only 1 teacher and has 5 possible placements.
+Mathematics should be scheduled first because it is more difficult to place.
+
+This is called the Minimum Remaining Values (MRV) heuristic.
+
+You can eventually improve your greedy algorithm by calculating the number of possible placements for every lecture and scheduling the most constrained one first.
+6. What I would compare in your assignment
+I would perform three experiments:
+Experiment	Initial population	Crossover	Mutation
+A (Task 1)	Random	Default	Default
+B	Greedy	Default	Default
+C	Greedy	Custom	Custom
+
+
+This is particularly useful because you can determine whether the improvement comes from the greedy initial population or from the custom genetic operators.
+
+For each experiment, record:
+- Initial best fitness.
+- Final best fitness.
+- Average fitness.
+- Number of generations until fitness reaches 1.
+- Total execution time.
+- Average crossover and mutation execution times.
+My advice: Implement Experiment B first. It is relatively simple, reuses your existing fitness function, and gives you a clear baseline for evaluating whether your custom crossover and mutation operations actually help.
+--------------------------
+explain how i would implement a custom mutation and custom crossover
+
+For your scheduling problem, I would implement constraint-aware mutation and crossover. The goal is to make the genetic algorithm understand what a valid lecture placement looks like instead of randomly changing numbers.
+
+Your chromosome representation is:
+solution = [
+    room_0, start_0, teacher_0,
+    room_1, start_1, teacher_1,
+    room_2, start_2, teacher_2,
+    ...
+]
+
+
+This is important because each lecture has three related genes. You should generally modify or exchange all three together rather than treating them as independent genes.
+
+Let's look at each operator.
+1. Custom mutation
+What should mutation do?
+Mutation introduces small changes into an existing solution to explore new possibilities.
+
+For example, imagine you have this lecture:
+# room, start, teacher
+[0, 8, 1]
+
+
+You could mutate it to:
+[1, 10, 2]
+
+
+This means:
+- Move it to classroom 1.
+- Change its starting time to 10.
+- Assign it to teacher 2.
+However, you don't want to choose completely random values because you could introduce conflicts.
+
+Instead, I suggest the following approach:
+1. Select a random lecture.
+2. Temporarily remove that lecture from the schedule.
+3. Find all valid placements for that lecture.
+4. Randomly select a different placement.
+5. Update its three genes.
+Removing the lecture temporarily is important because otherwise it would conflict with itself when checking available placements.
+Implementation
+First, create a helper function that finds valid placements.
+
+This is similar to the function we used in the greedy algorithm, but now it works with your chromosome representation.
+def get_valid_placements(problem, solution, lecture_idx):
+
+    class_name, duration = problem.lectures[lecture_idx]
+
+    placements = []
+
+    # Find all teachers who can teach this class.
+    for teacher_idx, teacher_name in enumerate(problem.teacher_names):
+
+        if class_name not in problem.teachers[teacher_name]:
+            continue
+
+        # Check all classrooms.
+        for room_idx, room_name in enumerate(problem.room_names):
+
+            room_start, room_end = problem.rooms[room_name]
+
+            # Try every possible starting time.
+            for start in range(room_start, room_end - duration + 1):
+
+                end = start + duration
+
+                valid = True
+
+                # Check conflicts with all OTHER lectures.
+                for i in range(len(problem.lectures)):
+
+                    if i == lecture_idx:
+                        continue
+
+                    other_class, other_duration = problem.lectures[i]
+
+                    other_room = solution[3*i]
+                    other_start = solution[3*i + 1]
+                    other_teacher = solution[3*i + 2]
+
+                    other_end = other_start + other_duration
+
+                    overlap = start < other_end and other_start < end
+
+                    if overlap:
+
+                        # Classroom conflict.
+                        if room_idx == other_room:
+                            valid = False
+                            break
+
+                        # Teacher conflict.
+                        if teacher_idx == other_teacher:
+                            valid = False
+                            break
+
+                if valid:
+                    placements.append(
+                        (room_idx, start, teacher_idx)
+                    )
+
+    return placements
+
+
+This function checks whether a placement satisfies all three constraints:
+- Classroom availability.
+- No classroom overlap.
+- No teacher overlap.
+Notice that we don't check the lecture against itself.
+Now implement mutation
+PyGAD allows you to define your own mutation function. Its signature is:
+def mutation_func(offspring, ga_instance):
+
+
+The offspring parameter contains the chromosomes that need to be mutated.
+
+Here is an example:
+import random
+
+def custom_mutation(offspring, ga_instance):
+
+    problem = ga_instance.problem
+
+    mutated = offspring.copy()
+
+    for solution_idx in range(len(mutated)):
+
+        solution = mutated[solution_idx]
+
+        # Decide whether to mutate this chromosome.
+        if random.random() > 0.3:
+            continue
+
+        # Select a random lecture.
+        lecture_idx = random.randrange(len(problem.lectures))
+
+        # Find valid placements for this lecture.
+        placements = get_valid_placements(
+            problem,
+            solution,
+            lecture_idx
+        )
+
+        if placements:
+
+            # Choose a new placement.
+            new_placement = random.choice(placements)
+
+            # Update all three genes.
+            solution[3*lecture_idx] = new_placement[0]
+            solution[3*lecture_idx + 1] = new_placement[1]
+            solution[3*lecture_idx + 2] = new_placement[2]
+
+    return mutated
+
+
+What makes this mutation better?
+The default mutation might change a teacher from 1 to 3 without checking whether teacher 3 can actually teach the class.
+
+Our mutation:
+- Never assigns an incompatible teacher.
+- Never assigns an unavailable classroom.
+- Never introduces classroom conflicts.
+- Never introduces teacher conflicts.
+Assuming the original chromosome was valid, the resulting chromosome should remain valid.
+
+One important detail: if the selected lecture has no alternative valid placement, mutation simply leaves it unchanged.
+2. Custom crossover
+What should crossover do?
+Crossover combines two parent chromosomes to create new offspring.
+
+Imagine we have two parent schedules:
+
+Parent 1:
+[
+    0, 8, 1,   # Lecture 0
+    1, 9, 2,   # Lecture 1
+    0, 12, 1   # Lecture 2
+]
+
+
+Parent 2:
+[
+    1, 10, 2,  # Lecture 0
+    0, 8, 1,   # Lecture 1
+    1, 13, 0   # Lecture 2
+]
+
+
+A simple crossover could take some lectures from Parent 1 and others from Parent 2.
+
+For example:
+Child:
+
+[
+    0, 8, 1,   # From Parent 1
+    0, 8, 1,   # From Parent 2
+    1, 13, 0   # From Parent 2
+]
+
+
+However, there is a problem.
+
+Lecture 0 and lecture 1 both use classroom 0 at 8:00.
+
+This creates a conflict!
+
+Therefore, we need a crossover that checks the validity of the child while constructing it.
+My recommended approach: Uniform crossover with repair
+The algorithm:
+1. Select two parents.
+2. For every lecture, randomly inherit its placement from one of the parents.
+3. Check whether the inherited placement is valid.
+4. If it is valid, keep it.
+5. If it creates a conflict, find another valid placement.
+6. If no valid placement exists, retain the inherited placement and let the fitness function penalize it.
+This is sometimes called a repair-based crossover.
+Implementation
+import numpy as np
+import random
+
+def custom_crossover(parents, offspring_size, ga_instance):
+
+    problem = ga_instance.problem
+
+    offspring = np.empty(offspring_size, dtype=int)
+
+    num_lectures = len(problem.lectures)
+
+    for child_idx in range(offspring_size[0]):
+
+        # Select two parents.
+        parent1 = parents[child_idx % len(parents)]
+        parent2 = parents[(child_idx + 1) % len(parents)]
+
+        child = [None] * (num_lectures * 3)
+
+        occupied_rooms = defaultdict(set)
+        occupied_teachers = defaultdict(set)
+
+        # Schedule difficult lectures first.
+        lecture_order = sorted(
+            range(num_lectures),
+            key=lambda i: problem.lectures[i][1],
+            reverse=True
+        )
+
+        for i in lecture_order:
+
+            # Randomly inherit the placement from one parent.
+            if random.random() < 0.5:
+                parent = parent1
+            else:
+                parent = parent2
+
+            inherited = (
+                int(parent[3*i]),
+                int(parent[3*i + 1]),
+                int(parent[3*i + 2])
+            )
+
+            room_idx, start, teacher_idx = inherited
+
+            class_name, duration = problem.lectures[i]
+
+            room_name = problem.room_names[room_idx]
+            room_start, room_end = problem.rooms[room_name]
+
+            hours = set(range(start, start + duration))
+
+            # Check whether the inherited placement is valid.
+            valid = (
+                room_start <= start
+                and start + duration <= room_end
+                and class_name in problem.teachers[
+                    problem.teacher_names[teacher_idx]
+                ]
+                and not (occupied_rooms[room_idx] & hours)
+                and not (occupied_teachers[teacher_idx] & hours)
+            )
+
+            if not valid:
+
+                # Find alternative valid placements.
+                candidates = []
+
+                for t, teacher_nam
+                import numpy as npimport randomdef custom_crossover(parents, offspring_size, ga_instance):    problem = ga_instance.problem    offspring = np.empty(offspring_size, dtype=int)    num_lectures = len(problem.lectures)    for child_idx in range(offspring_size[0]):        # Select two parents.        parent1 = parents[child_idx % len(parents)]        parent2 = parents[(child_idx + 1) % len(parents)]        child = [None] * (num_lectures * 3)        occupied_rooms = defaultdict(set)        occupied_teachers = defaultdict(set)        # Schedule difficult lectures first.        lecture_order = sorted(            range(num_lectures),            key=lambda i: problem.lectures[i][1],            reverse=True
+
+
+Why is this crossover useful?
+It tries to preserve good placements from both parents, but it also repairs conflicts when possible.
+
+For example:
+- Parent 1 has a good teacher assignment for Programming.
+- Parent 2 has a good classroom and time assignment for Mathematics.
+- The child inherits these placements.
+- If the inherited placements conflict, the algorithm searches for alternatives.
+This gives you a child that combines characteristics of both parents while trying to maintain a valid schedule.
+
+One limitation: If no valid placement exists during repair, the child keeps the inherited placement. This means the algorithm can still produce invalid solutions, which is useful for retaining some diversity and allowing your fitness function to evaluate them.
+3. Connect your operators to PyGAD
+You can now use both custom operators in your GA.
+
+PyGAD supports custom crossover and mutation functions through crossover_type and mutation_type.
+
+For example:
+ga_instance = pygad.GA(    num_generations=200,    num_parents_mating=10,    fitness_func=fitness_func,    initial_population=initial_population,    crossover_type=custom_crossover,    mutation_type=custom_mutation,    # Other parameters...)
+
+
+There is one additional detail: both functions above access ga_instance.problem.
+
+PyGAD does not automatically know about your custom Problem object. You can attach it to the GA instance:
+ga_instance.problem = problem
+
+
+Do this after creating the instance and before running it:
+ga_instance.problem = problemga_instance.run()
+
+
+This makes the problem data accessible inside both operators.
+4. Important: one improvement I would make
+There is a subtle difference between these two operators:
+Operator	What it does
+Custom mutation	Changes one lecture in an existing schedule.
+Custom crossover	Combines placements from two schedules to create a new schedule.
+
+
+Both use the same principle: make changes while respecting scheduling constraints.
+
+However, I would also recommend experimenting with different mutation probabilities.
+
+For example:
+mutation_probability = 0.3
+
+
+This means each offspring has a 30% chance of being mutated in the implementation above.
+
+You could experiment with:
+- 0.1: Less exploration, more preservation of existing solutions.
+- 0.3: Moderate exploration.
+- 0.5: More exploration and potentially more disruption.
+5. How to evaluate your improvements
+For your assignment, I would compare three versions:
+Version	Initial population	Crossover	Mutation
+A	Random	Default	Default
+B	Greedy	Default	Default
+C	Greedy	Custom	Custom
+
+
+Record the following:
+1. Best fitness after generation 0.
+2. Best fitness after every generation.
+3. Average fitness after every generation.
+4. Total execution time.
+5. Average crossover execution time.
+6. Average mutation execution time.
+You can use PyGAD's lifecycle callbacks to measure operator execution times.
+
+For example, on_crossover and on_mutation can record the time taken by each operation.
+--------------
+
+do you think it would be better to choose genes from multiple parents at random
+
+Yes! In fact, I think choosing genes from multiple parents at random could be a very interesting improvement for your scheduling problem.
+
+However, I would make one important distinction: rather than choosing individual genes randomly, I would choose groups of three genes (one complete lecture placement) from multiple parents.
+1. Why use multiple parents?
+Your current crossover uses two parents:
+- Parent 1 contributes some lecture placements.
+- Parent 2 contributes the remaining placements.
+But imagine you have four parents:
+Lecture	Parent 1	Parent 2	Parent 3	Parent 4
+Programming	Placement A	Placement B	Placement C	Placement D
+Mathematics	Placement A	Placement B	Placement C	Placement D
+Physics	Placement A	Placement B	Placement C	Placement D
+
+
+For each lecture, you randomly select one of the four parents and inherit its placement.
+
+This has several advantages:
+1. More diversity: Children can combine solutions from more parents.
+2. Preserving good placements: A particularly good placement can survive even if it comes from a parent that isn't selected as the primary parent.
+3. More exploration: You can explore combinations that ordinary two-parent crossover might not produce as easily.
+One disadvantage is that placements that work well together in a parent might be separated. This is why your conflict-checking and repair mechanism is important.
+2. How I would implement it
+I would modify your existing custom crossover to select a random parent for every lecture.
+
+Instead of:
+parent1 = parents[child_idx % len(parents)]parent2 = parents[(child_idx + 1) % len(parents)]if random.random() < 0.5:    parent = parent1else:    parent = parent2
+
+
+Simply use:
+parent = parents[random.randrange(len(parents))]
+
+
+Then inherit the three genes belonging to that lecture:
+inherited = (    int(parent[3*i]),    int(parent[3*i + 1]),    int(parent[3*i + 2]))
+
+
+Everything else in your crossover, including checking constraints and repairing invalid placements, can remain the same.
+
+This means each lecture can inherit its placement from a different parent.
+3. An even better idea: weighted parent selection
+You could also make the selection slightly smarter.
+
+Instead of giving every parent an equal probability of being selected, give parents with higher fitness a greater probability.
+
+For example:
+fitness_values = [    ga_instance.last_generation_fitness[i]    for i in range(len(parents))]
+
+
+You could then use these values as probabilities:
+probabilities = np.array(fitness_values, dtype=float)probabilities /= probabilities.sum()parent_idx = np.random.choice(    len(parents),    p=probabilities)parent = parents[parent_idx]
+
+
+This makes better solutions more likely to contribute to offspring.
+
+Note that this assumes non-negative fitness values, which your current fitness function satisfies.
+4. What I would test for your assignment
+I actually think this gives you another interesting experiment.
+Version	Crossover strategy
+A	Two-parent crossover
+B	Multi-parent crossover (random selection)
+C	Multi-parent crossover (fitness-weighted selection)
+
+
+Keep the mutation operator and initial population identical when comparing these three approaches.
+
+Measure:
+- Best fitness.
+- Average fitness.
+- Number of generations until a valid schedule is found.
+- Execution time.
+This will help you determine whether using more parents actually improves your GA.
+My final recommendation
+I would start with random multi-parent crossover with constraint checking.
+
+It is relatively easy to implement, encourages genetic diversity and is a reasonable experiment to justify in your report.
+
+One additional idea: you could select a random parent for each lecture, but occasionally (for example, 10% of the time) generate a completely new valid placement instead of inheriting one. This introduces additional diversity and helps the algorithm escape situations where all parents have similar schedules.
+--------------------------
+
+do you think it is okay to generate files for every type of requirement of task4 and then use just those
+Yes, that's a good approach, and it's the usual way to do it.
+
+Why it works:
+
+Same inputs for every comparison: the Task 1 GA, the Task 2 improvements, and both Task 3 versions all run on exactly the same files, so differences in results come from the algorithm, not the data.
+Reproducible: with fixed seeds, anyone can regenerate the files, and the results stay stable between notebook runs.
+Simpler report: you describe the test set once in a small table, then refer to the files by name, e.g. small_easy, large_hard, impossible.
+A few things to do so it holds up:
+
+Cover each Task 4 requirement explicitly:
+small/easy, small/hard, large/easy and large/hard, for the size and difficulty comparisons
+at least one input where the GA fails: your impossible file, plus ideally one that is solvable but where the GA still doesn't reach 1.0. That second kind is more interesting to present.
+the original sem1_files example as a baseline
+Always set preferences=True: then the same files also work for Task 3. The Task 1/2 code just ignores Preferences.txt.
+Run each GA several times per file: the GA is random, so one run per file can mislead you. That's exactly what happened in Task 2 with 0.33 vs 0.2. Run each config 5–10 times and report the mean, or the mean with min and max.
+Optionally use 2–3 seeds per category: one generated file can be accidentally easy or hard, and a few seeds make the conclusions more convincing. If time is short, more GA runs per file matters more than more files.
+Check solvability: for the "hard" files, check that they're actually solvable, for example by running your greedy and seeing whether it reaches 1.0. Otherwise "the GA didn't reach 1.0" could just mean the input is impossible.
+Write the files once, in a separate folder: for example examples/large_hard/, in their own cell or script. The generator refuses to overwrite non-empty folders, so the report should only read them, not regenerate them.
+Show the settings in the report: a table with each file's Config values (classes, rooms, teachers, durations, day length, difficulty, seed), so the reader knows what "large" and "hard" mean.
+Something to watch: if you also change the input size in the "Compare GA configurations" part, you won't know whether the parameter or the input caused a difference. Pick one or two fixed files for the parameter comparison, for example one medium/hard file.
+
+--------------------------
+KeyError                                  Traceback (most recent call last)
+Cell In[4], line 2
+      1 results={}
+----> 2 ga=ga_task2.make_run_ga_task1(problem)
+      3 results["normal"]=copy.deepcopy(utils.metrics)
+      4 results["normal"]["final_fitness"]=ga.best_solution()[0]
+
+File ~/Documents/Faks/3.letnik/IS/IS-course-labs-2026-main/assignment_1/task2/ga_task2.py:93, in make_run_ga_task1(problem, num_gen, num_par_mate, pop_size)
+     72 def make_run_ga_task1(problem: Problem, *, 
+     73                 num_gen=100,
+     74                 num_par_mate=20,
+     75                 pop_size=50):
+     76     ga_instance = pygad.GA(
+     77         fitness_func=make_fitness(problem),
+     78         num_generations=num_gen,
+   (...)
+     90         num_genes=3*len(problem.lectures)
+     91     )
+---> 93     ga_instance.run()
+     95     return ga_instance
+
+File ~/miniconda3/envs/intelsys/lib/python3.9/site-packages/pygad/utils/engine.py:542, in GAEngine.run(self)
+    540     self.logger.exception(ex)
+    541     # sys.exit(-1)
+...
+    110     now=time.perf_counter()
+--> 111     metrics["times"][name]+=now-state["last"]
+    112     state["last"]=now
+
+KeyError: 'times'
+
+KeyError: 'times' pomeni, da je metrics v tem trenutku prazen slovar (ali nima ključa "times"). Callback _tick poskuša pisati v metrics["times"], ki ne obstaja, ker nisi poklical reset_metrics() pred zagonom.
+
+Poglej svojo celico:
+
+python
+results={}
+ga=ga_task2.make_run_ga_task1(problem)   # <- tukaj zažene, metrics je še prazen
+Rešitev
+
+Pred vsakim zagonom pokliči reset_metrics():
+
+python
+results = {}
+utils.reset_metrics()
+ga = ga_task2.make_run_ga_task1(problem)
+results["normal"] = copy.deepcopy(utils.metrics)
+results["normal"]["final_fitness"] = ga.best_solution()[1]
+
+Opomba: pri final_fitness sem zamenjal indeks z [0] na [1]. best_solution() vrne (rešitev, fitness, indeks), torej je [0] celoten kromosom, [1] pa fitness, ki ga želiš shraniti.
+
+Dve pasti, ki ju morda imaš
+
+1. metrics mora biti definiran tudi na začetku modula. Če v utils.py piše samo metrics = {}, je ob uvozu prazen. Reši ga reset_metrics(), ampak preveri, da ta funkcija res uporablja global metrics, sicer ustvari lokalno spremenljivko in modulski metrics ostane prazen:
+
+python
+metrics = {}
+
+def reset_metrics():
+    global metrics
+    metrics = {"times": {"fitness": 0.0, "parents": 0.0, "crossover": 0.0, "mutation": 0.0},
+               "best_fitness": [], "gen_time": []}
+    state["last"] = state["start"] = 0.0
+
+2. Dostop prek utils.metrics po zagonu. Ker reset_metrics() z global podatke zamenja z novim slovarjem, moraš brati utils.metrics (kot že počneš), ne pa si ga shraniti v spremenljivko prej, npr. from utils import metrics. Tak uvoz bi kazal na stari slovar in meritve bi bile prazne.
+
+Prav tako mora make_run_ga_task1 imeti v pygad.GA(...) podane callbacke (on_start=utils.on_start, on_fitness=utils.on_fitness, ...), sicer se meritve sploh ne zapisujejo. V izseku, ki si ga pokazal, jih ne vidim, zato to preveri.
+------------------------
+results={}
+utils.reset_metrics()
+ga=ga_task2.make_run_ga_task1(problem)
+results["normal"]=copy.deepcopy(utils.metrics)
+results["normal"]["final_fitness"]=ga.best_solution()[1]
+print("Normal", "| fitness:", results["normal"]["final_fitness"],
+          "| generacij:", len(0["best_fitness"]),
+          "| čas: %.2fs" % utils.metrics["gen_time"][-1])
+
+Napaka je v tej vrstici:
+
+python
+"| generacij:", len(0["best_fitness"]),
+
+0["best_fitness"] ne gre: 0 je število, ne slovar. Verjetno si pri urejanju zamenjal metrics z ničlo. Moralo bi biti:
+
+python
+len(utils.metrics["best_fitness"])
+
+Popravljena celica:
+
+python
+results = {}
+utils.reset_metrics()
+ga = ga_task2.make_run_ga_task1(problem)
+results["normal"] = copy.deepcopy(utils.metrics)
+results["normal"]["final_fitness"] = ga.best_solution()[1]
+print("Normal",
+      "| fitness:", results["normal"]["final_fitness"],
+      "| generacij:", len(results["normal"]["best_fitness"]),
+      "| čas: %.2fs" % results["normal"]["gen_time"][-1])
+
+Tukaj berem vse iz results["normal"], kar je bolj enotno in enako deluje za vse ostale verzije.
+
+Če dobiš IndexError pri gen_time[-1], so seznami prazni. To pomeni, da callbacki niso podani v pygad.GA(...) znotraj make_run_ga_task1 (on_start=utils.on_start, on_generation=utils.on_generation itd.). Preveri to, ker v izseku napake, ki si ga pokazal, teh parametrov ni bilo videti.
+---------------------------------
+Normal | fitness: 0.16666666666666666 | generacij: 100 | čas: 1.33s ali je to normalne rezultat osnovnega algortima
+
+Da, to je povsem verjeten rezultat za osnovni GA.
+
+Fitness 0.1667: pri PyGAD-u fitness običajno računaš kot nekaj podobnega 1 / (1 + kazen) (ali podobno), kjer 1.0 pomeni brez kršitev. Vrednost 0.1667 je natanko 1/6, kar bi ustrezalo kazni 5, torej približno 5 kršitvam omejitev. Če je tvoj fitness definiran drugače, ti to ne velja natančno, ampak pomembno je, da je precej pod 1.0, torej razpored še ni veljaven.
+
+100 generacij: algoritem je porabil vse generacije in se ni ustavil predčasno. Če imaš stop_criteria="reach_1.0", to pomeni, da veljavnega razporeda ni našel. Za osnovni GA z naključno populacijo je to pričakovano, ravno zato delaš izboljšave.
+
+1.33 s: za 100 generacij in populacijo 50 je to običajen čas.
+
+Kaj preveriti
+Ali je fitness 1/6 smiseln glede na tvojo fitness funkcijo. Izpiši število kršitev za najboljšo rešitev in preveri, da se ujema (npr. 5 kršitev, če je formula 1/(1+kazen)).
+Ali je krivulja best_fitness smiselna: mora biti nepadajoča (PyGAD ohranja najboljšega z keep_elitism, privzeto 1). Če vmes pada, je kaj narobe.
+Ali je rezultat odvisen od seeda. Osnovni GA je zelo šumen, zato bo drug seed dal drug fitness. Za poročilo je bolje zagnati več seedov in povprečiti.
+
+Pravo sliko dobiš šele ob primerjavi z ostalimi tremi verzijami: greedy populacija bi morala začeti pri višjem fitnessu, lastni operatorji pa hitreje rasti. Če osnovni ni bistveno slabši od izboljšanih, je smiselno preveriti, ali izboljšave res delujejo.
+---------------------
